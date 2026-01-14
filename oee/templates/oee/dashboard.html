@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>OEE Analytics Dashboard</title>
+
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <style>
+        body {
+            font-family: "Segoe UI", Arial, sans-serif;
+            background: #eef2f7;
+            padding: 20px;
+        }
+
+        h1 {
+            margin-bottom: 20px;
+        }
+
+        .section {
+            background: #ffffff;
+            padding: 20px;
+            border-radius: 10px;
+            margin-bottom: 25px;
+            box-shadow: 0 3px 8px rgba(0,0,0,0.1);
+        }
+
+        /* ================= KPI ================= */
+        .kpi-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 15px;
+        }
+
+        .kpi-card {
+            padding: 15px;
+            border-radius: 8px;
+            text-align: center;
+            background: #f8f9fa;
+        }
+
+        .kpi-card h4 {
+            margin: 0;
+            font-size: 14px;
+            color: #555;
+        }
+
+        .kpi-card p {
+            margin-top: 5px;
+            font-size: 24px;
+            font-weight: bold;
+        }
+
+        .good { color: #2ecc71; }
+        .mid { color: #f39c12; }
+        .bad { color: #e74c3c; }
+
+        /* ================= FILTERS ================= */
+        .filters {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            align-items: center;
+            position: sticky;
+            top: 10px;
+            background: white;
+            z-index: 100;
+        }
+
+        .filters select,
+        .filters input,
+        .filters button {
+            padding: 6px 10px;
+        }
+
+        /* ================= CHARTS ================= */
+        .chart-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+            gap: 20px;
+        }
+
+        canvas {
+            max-height: 300px;
+        }
+
+        /* ================= TABLES ================= */
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 15px;
+        }
+
+        table th, table td {
+            padding: 10px;
+            border: 1px solid #ddd;
+            text-align: center;
+        }
+
+        table th {
+            background: #34495e;
+            color: #fff;
+        }
+
+        .section-title {
+            border-left: 5px solid #3498db;
+            padding-left: 10px;
+            margin-bottom: 10px;
+        }
+    </style>
+</head>
+<body>
+
+<h1>OEE Analytics Dashboard</h1>
+
+<!-- ================= KPI ================= -->
+<div class="section">
+    <div class="kpi-grid">
+        <div class="kpi-card">
+            <h4>Overall OEE</h4>
+            <p class="{% if kpis.oee >= 0.85 %}good{% elif kpis.oee >= 0.6 %}mid{% else %}bad{% endif %}">
+                {{ kpis.oee|floatformat:2 }}
+            </p>
+        </div>
+        <div class="kpi-card">
+            <h4>Availability</h4>
+            <p>{{ kpis.availability|floatformat:2 }}</p>
+        </div>
+        <div class="kpi-card">
+            <h4>Performance</h4>
+            <p>{{ kpis.performance|floatformat:2 }}</p>
+        </div>
+        <div class="kpi-card">
+            <h4>Quality</h4>
+            <p>{{ kpis.quality|floatformat:2 }}</p>
+        </div>
+        <div class="kpi-card">
+            <h4>Total Records</h4>
+            <p>{{ total_records }}</p>
+        </div>
+    </div>
+</div>
+
+<!-- ================= FILTERS ================= -->
+<div class="section">
+    <form method="get" class="filters">
+        <select name="line">
+            <option value="">All Lines</option>
+            {% for l in lines %}
+            <option value="{{ l }}" {% if request.GET.line == l %}selected{% endif %}>{{ l }}</option>
+            {% endfor %}
+        </select>
+
+        <select name="shift">
+            <option value="">All Shifts</option>
+            {% for s in shifts %}
+            <option value="{{ s }}" {% if request.GET.shift == s %}selected{% endif %}>{{ s }}</option>
+            {% endfor %}
+        </select>
+
+        <input type="date" name="start_date" value="{{ request.GET.start_date }}">
+        <input type="date" name="end_date" value="{{ request.GET.end_date }}">
+
+        <button type="submit">Apply Filters</button>
+    </form>
+</div>
+
+<!-- ================= CHARTS (ROW 1) ================= -->
+<div class="section">
+    <div class="chart-grid">
+        <div>
+            <h3 class="section-title">OEE by Station</h3>
+            <canvas id="barChart"></canvas>
+        </div>
+        <div>
+            <h3 class="section-title">OEE by Line</h3>
+            <canvas id="lineBarChart"></canvas>
+        </div>
+    </div>
+</div>
+
+<!-- ================= CHARTS (ROW 2) ================= -->
+<div class="section">
+    <div class="chart-grid">
+        <div>
+            <h3 class="section-title">Daily OEE Trend</h3>
+            <canvas id="trendChart"></canvas>
+        </div>
+        <div>
+            <h3 class="section-title">APQ Trend</h3>
+            <canvas id="apqChart"></canvas>
+        </div>
+    </div>
+</div>
+
+<!-- ================= CHARTS (ROW 3) ================= -->
+<div class="section">
+    <div class="chart-grid">
+        <div>
+            <h3 class="section-title">OEE Distribution</h3>
+            <canvas id="pieChart"></canvas>
+        </div>
+        <div>
+            <h3 class="section-title">Top OEE Loss Stations (Pareto)</h3>
+            <canvas id="paretoChart"></canvas>
+        </div>
+    </div>
+</div>
+
+<!-- ================= TABLE 1 ================= -->
+<div class="section">
+    <h3 class="section-title">Station × Shift Summary</h3>
+    <table>
+        <tr>
+            <th>Station</th>
+            <th>Shift</th>
+            <th>Avg OEE</th>
+            <th>Total OEE</th>
+        </tr>
+        {% for row in summary %}
+        <tr>
+            <td>{{ row.station }}</td>
+            <td>{{ row.shift }}</td>
+            <td>{{ row.avg_oee|floatformat:2 }}</td>
+            <td>{{ row.total_oee|floatformat:2 }}</td>
+        </tr>
+        {% endfor %}
+    </table>
+</div>
+
+<!-- ================= TABLE 2 ================= -->
+<div class="section">
+    <h3 class="section-title">Line-wise Performance Summary</h3>
+    <table>
+        <tr>
+            <th>Line</th>
+            <th>Availability</th>
+            <th>Performance</th>
+            <th>Quality</th>
+        </tr>
+        {% for row in line_summary %}
+        <tr>
+            <td>{{ row.line }}</td>
+            <td>{{ row.availability|floatformat:2 }}</td>
+            <td>{{ row.performance|floatformat:2 }}</td>
+            <td>{{ row.quality|floatformat:2 }}</td>
+        </tr>
+        {% endfor %}
+    </table>
+</div>
+
+<!-- ================= DATA ================= -->
+<script>
+    const barLabels = {{ bar_labels|safe }};
+    const barValues = {{ bar_values|safe }};
+    const lineBarLabels = {{ line_bar_labels|safe }};
+    const lineBarValues = {{ line_bar_values|safe }};
+    const trendLabels = {{ trend_labels|safe }};
+    const trendValues = {{ trend_values|safe }};
+    const availability = {{ availability_series|safe }};
+    const performance = {{ performance_series|safe }};
+    const quality = {{ quality_series|safe }};
+    const pieData = {{ pie_data|safe }};
+    const paretoLabels = {{ pareto_labels|safe }};
+    const paretoValues = {{ pareto_values|safe }};
+</script>
+
+<!-- ================= CHART JS ================= -->
+<script>
+    new Chart(barChart, { type: 'bar', data: { labels: barLabels, datasets: [{ label: 'OEE', data: barValues }] }});
+    new Chart(lineBarChart, { type: 'bar', data: { labels: lineBarLabels, datasets: [{ label: 'OEE', data: lineBarValues }] }});
+    new Chart(trendChart, { type: 'line', data: { labels: trendLabels, datasets: [{ label: 'OEE', data: trendValues, tension: 0.3 }] }});
+    new Chart(apqChart, {
+        type: 'line',
+        data: {
+            labels: trendLabels,
+            datasets: [
+                { label: 'Availability', data: availability },
+                { label: 'Performance', data: performance },
+                { label: 'Quality', data: quality }
+            ]
+        }
+    });
+    new Chart(pieChart, {
+        type: 'pie',
+        data: {
+            labels: ['Good', 'Average', 'Poor'],
+            datasets: [{ data: pieData }]
+        }
+    });
+    new Chart(paretoChart, {
+        type: 'bar',
+        data: {
+            labels: paretoLabels,
+            datasets: [{ label: 'OEE Loss', data: paretoValues }]
+        }
+    });
+</script>
+
+</body>
+</html>
